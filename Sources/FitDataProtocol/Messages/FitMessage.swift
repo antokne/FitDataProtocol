@@ -60,6 +60,14 @@ open class FitMessage {
     public class func globalMessageNumber() -> UInt16 {
         fatalError("*** You must override in your class.")
     }
+
+    /// The global message number of this message.
+    ///
+    /// For most messages this is `globalMessageNumber()` of the class.
+    /// An `UnknownMessage` returns the number from the source file.
+    public var globalNumber: UInt16 {
+        type(of: self).globalMessageNumber()
+    }
     
     public required init() {}
     
@@ -200,6 +208,96 @@ internal extension Data {
 	}
 }
 
+// MARK: - Raw field access
+
+public extension FitMessage {
+
+	/// The byte order of the raw field data.
+	var byteOrder: Endian {
+		architecture
+	}
+
+	/// The field numbers of this message, in ascending order.
+	var fieldNumbers: [UInt8] {
+		fieldDict.keys.sorted()
+	}
+
+	/// The raw bytes of one field, in the byte order of the message.
+	///
+	/// - Parameter fieldNumber: The field number.
+	/// - Returns: The raw bytes, or nil if the message has no such field.
+	func rawData(for fieldNumber: UInt8) -> Data? {
+		fieldDataDict[fieldNumber]
+	}
+
+	/// The raw number of one field, without scale and offset.
+	///
+	/// For example, a distance field with scale 100 returns centimeters.
+	/// The function reads one value of an integer or float base type.
+	///
+	/// - Parameter fieldNumber: The field number.
+	/// - Returns: The raw number. Nil if the field is missing, holds the invalid value of its type, holds more than one value, or is not a number (for example a string).
+	func rawNumericValue(for fieldNumber: UInt8) -> Double? {
+		guard let definition = fieldDict[fieldNumber],
+			  let data = fieldDataDict[fieldNumber],
+			  data.count == definition.baseType.size else {
+			return nil
+		}
+		let bytes = architecture == .big ? Array(data.reversed()) : Array(data)
+		var value: UInt64 = 0
+		for (index, byte) in bytes.enumerated() {
+			value |= UInt64(byte) << (8 * UInt64(index))
+		}
+
+		switch definition.baseType {
+		case .enumtype, .uint8, .byte:
+			return value == 0xFF ? nil : Double(value)
+		case .uint8z:
+			return value == 0 ? nil : Double(value)
+		case .sint8:
+			return value == 0x7F ? nil : Double(Int8(truncatingIfNeeded: value))
+		case .uint16:
+			return value == 0xFFFF ? nil : Double(value)
+		case .uint16z:
+			return value == 0 ? nil : Double(value)
+		case .sint16:
+			return value == 0x7FFF ? nil : Double(Int16(truncatingIfNeeded: value))
+		case .uint32:
+			return value == 0xFFFF_FFFF ? nil : Double(value)
+		case .uint32z:
+			return value == 0 ? nil : Double(value)
+		case .sint32:
+			return value == 0x7FFF_FFFF ? nil : Double(Int32(truncatingIfNeeded: value))
+		case .uint64:
+			return value == 0xFFFF_FFFF_FFFF_FFFF ? nil : Double(value)
+		case .uint64z:
+			return value == 0 ? nil : Double(value)
+		case .sint64:
+			return value == 0x7FFF_FFFF_FFFF_FFFF ? nil : Double(Int64(truncatingIfNeeded: value))
+		case .float32:
+			let float = Float(bitPattern: UInt32(truncatingIfNeeded: value))
+			return value == 0xFFFF_FFFF ? nil : Double(float)
+		case .float64:
+			return value == 0xFFFF_FFFF_FFFF_FFFF ? nil : Double(bitPattern: value)
+		case .string, .unknown:
+			return nil
+		}
+	}
+
+	/// The developer fields of this message, in the order of the definition.
+	var developerFieldKeys: [FitMessageDeveloperFieldKey] {
+		devFieldDefinitions.map { FitMessageDeveloperFieldKey(dataIndex: $0.dataIndex, fieldNumber: $0.fieldNumber) }
+	}
+
+	/// The raw bytes of one developer field.
+	///
+	/// - Parameter key: The developer field.
+	/// - Returns: The raw bytes, or nil if the message has no data for this field.
+	func rawDeveloperData(for key: FitMessageDeveloperFieldKey) -> Data? {
+		developerData?.first { $0.dataIndex == key.dataIndex && $0.fieldNumber == key.fieldNumber }?.data
+	}
+}
+
 // MARK: - Copy fields from another message
 
 /// The result of `FitMessage.copyFields(from:excluding:)`.
@@ -227,6 +325,11 @@ public struct FitMessageDeveloperFieldKey: Hashable {
 
 	/// The field definition number in the developer field description.
 	public let fieldNumber: UInt8
+
+	public init(dataIndex: UInt8, fieldNumber: UInt8) {
+		self.dataIndex = dataIndex
+		self.fieldNumber = fieldNumber
+	}
 }
 
 public extension FitMessage {

@@ -26,17 +26,9 @@ open class UnknownMessage: FitMessage {
 	/// The global message number of this message, as it is in the source file.
 	private(set) public var messageNumber: UInt16 = 0xFFFF
 
-	/// The field numbers of this message, in ascending order.
-	public var fieldNumbers: [UInt8] {
-		fieldDict.keys.sorted()
-	}
-
-	/// The raw bytes of one field, in the architecture of the message.
-	///
-	/// - Parameter fieldNumber: The field number.
-	/// - Returns: The raw bytes, or nil if the message has no such field.
-	public func rawData(for fieldNumber: UInt8) -> Data? {
-		fieldDataDict[fieldNumber]
+	/// The global message number of this message, as it is in the source file.
+	public override var globalNumber: UInt16 {
+		messageNumber
 	}
 
 	/// Makes an `UnknownMessage` from a data message.

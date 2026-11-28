@@ -46,6 +46,33 @@ final class FitRoundTripTests: XCTestCase {
 		XCTAssertEqual(Array(little), [0x00, 0x00, 0x00, 0xFF, 0x00])
 	}
 
+	func testRawFieldAccessReadsBigEndianValues() throws {
+		let file = FitTestFileBuilder()
+			.record(architecture: .big, timestamp: 1_164_685_037, distanceCm: 1_863_169, power: 180,
+					developerField: (dataIndex: 0, fieldNumber: 4, value: 42))
+			.build()
+
+		let record = try XCTUnwrap(try decode(file).messages.first as? RecordMessage)
+		XCTAssertEqual(record.byteOrder, .big)
+		XCTAssertEqual(record.globalNumber, 20)
+		XCTAssertEqual(record.fieldNumbers, [5, 7, 253])
+		XCTAssertEqual(record.rawNumericValue(for: 5), 1_863_169)
+		XCTAssertEqual(record.rawNumericValue(for: 7), 180)
+		XCTAssertEqual(record.rawNumericValue(for: 253), 1_164_685_037)
+		XCTAssertNil(record.rawNumericValue(for: 99))
+		let key = FitMessageDeveloperFieldKey(dataIndex: 0, fieldNumber: 4)
+		XCTAssertEqual(record.developerFieldKeys, [key])
+		XCTAssertEqual(record.rawDeveloperData(for: key), Data([42]))
+	}
+
+	func testUnknownMessageReportsSourceGlobalNumber() throws {
+		let file = FitTestFileBuilder()
+			.unknown(architecture: .big, messageNumber: 65_285, fields: [(0, [0x01])])
+			.build()
+		let message = try XCTUnwrap(try decode(file, keepsUnknownMessages: true).messages.first)
+		XCTAssertEqual(message.globalNumber, 65_285)
+	}
+
 	// MARK: - Unknown messages
 
 	func testUnknownMessagesAreIgnoredByDefault() throws {
