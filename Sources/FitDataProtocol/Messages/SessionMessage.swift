@@ -857,6 +857,7 @@ open class SessionMessage: FitMessage {
         self.$averagePower.owner = self
         self.$maximumPower.owner = self
         self.$totalAscent.owner = self
+        self.$totalDescent.owner = self
         self.$totalTrainingEffect.owner = self
         self.$firstLapIndex.owner = self
         self.$numberOfLaps.owner = self
@@ -1153,6 +1154,25 @@ open class SessionMessage: FitMessage {
     public func setIntensityFactor(_ intensityFactor: Double?) {
         self.intensityFactor = intensityFactor.map { Measurement(value: $0, unit: self.$intensityFactor.unitType) }
         convertLittleEndianField(toArchitecture: self.$intensityFactor.fieldNumber)
+    }
+
+    /// Moves the speed values from the enhanced speed fields to the standard speed fields.
+    ///
+    /// The `averageSpeed` and `maximumSpeed` setters write the enhanced fields (uint32).
+    /// Some devices (for example Wahoo ELEMNT) write only the standard fields (uint16). Use this function to match such a file.
+    /// A value above 65.535 m/s does not fit in a standard field, so it stays in the enhanced field.
+    public func moveSpeedToStandardFields() {
+        let maximumStandardSpeed = 65.535
+        if let speed = enhancedAvgSpeed, speed.converted(to: .metersPerSecond).value <= maximumStandardSpeed {
+            _averageSpeed = speed
+            enhancedAvgSpeed = nil
+            convertLittleEndianField(toArchitecture: $_averageSpeed.fieldNumber)
+        }
+        if let speed = enhancedMaximumSpeed, speed.converted(to: .metersPerSecond).value <= maximumStandardSpeed {
+            _maximumSpeed = speed
+            enhancedMaximumSpeed = nil
+            convertLittleEndianField(toArchitecture: $_maximumSpeed.fieldNumber)
+        }
     }
 
     /// Decode Message Data into FitMessage

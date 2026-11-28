@@ -255,6 +255,37 @@ final class FitRoundTripTests: XCTestCase {
 		XCTAssertNil(session.intensityFactor)
 	}
 
+	func testLapSummaryFieldsUseFitProfileNumbers() {
+		let lap = LapMessage(normalizedPower: Measurement(value: 209, unit: UnitPower.watts),
+							 totalWork: Measurement(value: 613_746, unit: UnitEnergy.joules))
+		XCTAssertEqual(lap.rawNumericValue(for: 33), 209, "Lap normalized_power is field 33")
+		XCTAssertNil(lap.rawData(for: 32), "Field 32 is num_lengths")
+		XCTAssertEqual(lap.rawNumericValue(for: 41), 613_746)
+		XCTAssertEqual(lap.totalWork?.value, 613_746)
+	}
+
+	func testSessionTotalDescentIsStored() {
+		let session = SessionMessage(totalDescent: Measurement(value: 167, unit: UnitLength.meters))
+		XCTAssertEqual(session.rawNumericValue(for: 23), 167)
+		XCTAssertEqual(session.totalDescent?.value, 167)
+	}
+
+	func testMoveSpeedToStandardFields() {
+		let lap = LapMessage(averageSpeed: Measurement(value: 7.439, unit: UnitSpeed.metersPerSecond),
+							 maximumSpeed: Measurement(value: 12.4, unit: UnitSpeed.metersPerSecond))
+		XCTAssertEqual(lap.fieldNumbers, [110, 111])
+		lap.moveSpeedToStandardFields()
+		XCTAssertEqual(lap.fieldNumbers, [13, 14])
+		XCTAssertEqual(lap.rawNumericValue(for: 13), 7_439)
+		XCTAssertEqual(lap.rawNumericValue(for: 14), 12_400)
+
+		let session = SessionMessage(averageSpeed: Measurement(value: 7.439, unit: UnitSpeed.metersPerSecond),
+									 maximumSpeed: Measurement(value: 70, unit: UnitSpeed.metersPerSecond))
+		session.moveSpeedToStandardFields()
+		XCTAssertEqual(session.rawNumericValue(for: 14), 7_439)
+		XCTAssertEqual(session.rawNumericValue(for: 125), 70_000, "Too fast for the standard field, so it stays enhanced")
+	}
+
 	func testRemoveFields() {
 		let lap = LapMessage(totalElapsedTime: Measurement(value: 10, unit: UnitDuration.seconds),
 							 totalTimerTime: Measurement(value: 8, unit: UnitDuration.seconds))
