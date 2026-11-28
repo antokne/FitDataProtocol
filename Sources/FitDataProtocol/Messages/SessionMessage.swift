@@ -1134,7 +1134,27 @@ open class SessionMessage: FitMessage {
         self.averageGrit = averageGrit
         self.averageFlow = averageFlow
     }
-    
+
+    /// Sets the Training Stress Score (field 35).
+    ///
+    /// The function writes the value in the architecture of this message. A nil value removes the field.
+    ///
+    /// - Parameter trainingStressScore: The TSS value.
+    public func setTrainingStressScore(_ trainingStressScore: Double?) {
+        self.trainingStressScore = trainingStressScore.map { Measurement(value: $0, unit: self.$trainingStressScore.unitType) }
+        convertLittleEndianField(toArchitecture: self.$trainingStressScore.fieldNumber)
+    }
+
+    /// Sets the Intensity Factor (field 36).
+    ///
+    /// The function writes the value in the architecture of this message. A nil value removes the field.
+    ///
+    /// - Parameter intensityFactor: The IF value, for example 0.761.
+    public func setIntensityFactor(_ intensityFactor: Double?) {
+        self.intensityFactor = intensityFactor.map { Measurement(value: $0, unit: self.$intensityFactor.unitType) }
+        convertLittleEndianField(toArchitecture: self.$intensityFactor.fieldNumber)
+    }
+
     /// Decode Message Data into FitMessage
     ///
     /// - Parameters:

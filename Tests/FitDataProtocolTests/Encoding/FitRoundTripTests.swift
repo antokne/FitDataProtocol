@@ -240,6 +240,29 @@ final class FitRoundTripTests: XCTestCase {
 		XCTAssertTrue(copied.isEmpty)
 	}
 
+	// MARK: - Session setters and field removal
+
+	func testSessionTrainingStressScoreAndIntensityFactorSetters() throws {
+		let session = SessionMessage()
+		session.setTrainingStressScore(53.6)
+		session.setIntensityFactor(0.761)
+		XCTAssertEqual(session.rawNumericValue(for: 35), 536)
+		XCTAssertEqual(session.rawNumericValue(for: 36), 761)
+		XCTAssertEqual(try XCTUnwrap(session.trainingStressScore?.value), 53.6, accuracy: 0.001)
+		XCTAssertEqual(try XCTUnwrap(session.intensityFactor?.value), 0.761, accuracy: 0.0001)
+
+		session.setIntensityFactor(nil)
+		XCTAssertNil(session.intensityFactor)
+	}
+
+	func testRemoveFields() {
+		let lap = LapMessage(totalElapsedTime: Measurement(value: 10, unit: UnitDuration.seconds),
+							 totalTimerTime: Measurement(value: 8, unit: UnitDuration.seconds))
+		XCTAssertEqual(lap.fieldNumbers, [7, 8])
+		lap.removeFields([7, 99])
+		XCTAssertEqual(lap.fieldNumbers, [8])
+	}
+
 	// MARK: - Helpers
 
 	private struct Decoded {

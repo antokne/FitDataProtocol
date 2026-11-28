@@ -284,6 +284,16 @@ public extension FitMessage {
 		}
 	}
 
+	/// Removes fields from this message.
+	///
+	/// - Parameter fieldNumbers: The fields to remove. Field numbers that the message does not have are ignored.
+	func removeFields(_ fieldNumbers: Set<UInt8>) {
+		for fieldNumber in fieldNumbers {
+			fieldDict.removeValue(forKey: fieldNumber)
+			fieldDataDict.removeValue(forKey: fieldNumber)
+		}
+	}
+
 	/// The developer fields of this message, in the order of the definition.
 	var developerFieldKeys: [FitMessageDeveloperFieldKey] {
 		devFieldDefinitions.map { FitMessageDeveloperFieldKey(dataIndex: $0.dataIndex, fieldNumber: $0.fieldNumber) }
