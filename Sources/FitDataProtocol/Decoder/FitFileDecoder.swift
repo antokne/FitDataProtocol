@@ -31,7 +31,17 @@ import DataDecoder
 public struct FitFileDecoder {
     private var messageData: Data
     private var definitionDict: [UInt8 : DefinitionMessage]
-    private var fieldDescription: [FieldDescriptionMessage] = [FieldDescriptionMessage]()
+
+    /// The developer field descriptions that the last `decode` call found.
+    ///
+    /// The decoder does not send these messages to the `decoded` callback. It uses them to read developer data.
+    /// An encoder needs them to write the developer data back to a file.
+    private(set) public var fieldDescriptions: [FieldDescriptionMessage] = [FieldDescriptionMessage]()
+
+    /// When true, the decoder makes an `UnknownMessage` for each data message that has no decoder in the `messages` list.
+    /// The `UnknownMessage` keeps the raw data, so an encoder can write it back unchanged.
+    /// When false (the default), the decoder ignores these messages.
+    public var keepsUnknownMessages: Bool
 
     /// Default FIT Messages for Decoding
     public static let defaultMessages = [FileIdMessage.self,
@@ -101,8 +111,10 @@ public struct FitFileDecoder {
     ///
     /// - Parameters:
     ///   - crcCheckingStrategy: CRC Checking Strategy
-    public init(crcCheckingStrategy: CrcCheckingStrategy = .throws) {
+    ///   - keepsUnknownMessages: When true, keep messages that have no decoder as `UnknownMessage`. Defaults to false.
+    public init(crcCheckingStrategy: CrcCheckingStrategy = .throws, keepsUnknownMessages: Bool = false) {
         self.crcCheckingStrategy = crcCheckingStrategy
+        self.keepsUnknownMessages = keepsUnknownMessages
         self.messageData = Data()
         self.definitionDict = [UInt8 : DefinitionMessage]()
     }
@@ -120,6 +132,7 @@ public struct FitFileDecoder {
         /// This will help where they use the same Decoder twice for some reason
         messageData = Data()
         definitionDict = [UInt8 : DefinitionMessage]()
+        fieldDescriptions = [FieldDescriptionMessage]()
 
         let globalMsgs = messages.map {$0.globalMessageNumber()}
         let duplicates = Array(Set(globalMsgs.filter({ (i: UInt16) in globalMsgs.filter({ $0 == i }).count > 1})))
@@ -187,15 +200,18 @@ public struct FitFileDecoder {
 
                 if hasMessageDecoder == true {
 					// If message number is nil then this dev field maybe used on any message so include it in list of fields descriptions.
-                    let fieldDescriptions = self.fieldDescription.compactMap { $0.messageNumber == nil || $0.messageNumber == currentGlobalMessage ? $0 : nil }
-                                    
+                    let fieldDescriptions = self.fieldDescriptions.compactMap { $0.messageNumber == nil || $0.messageNumber == currentGlobalMessage ? $0 : nil }
+
                     let result = messageType.decode(fieldData: fieldData,
-                                                    definition: definitionDict[header.localMessageType]!)
-                    
+                                                    definition: currentDef)
+
                     switch result {
                     case .success(let message):
+                        // Keep the developer field definitions, so the encoder can write the developer data back.
+                        message.devFieldDefinitions = currentDef.developerFieldDefinitions
+
                         if let message = message as? FieldDescriptionMessage {
-                            self.fieldDescription.append(message)
+                            self.fieldDescriptions.append(message)
                         } else {
                             let devData = unwrapDeveloperData(message: message, fieldsDescriptions: fieldDescriptions)
                             message.developerValues = devData
@@ -205,8 +221,9 @@ public struct FitFileDecoder {
                         throw error
                     }
                     
-                } else {
-                    // print("NO Decoder for Global Message: \(definitionDict[header.localMessageType]?.globalMessageNumber)")
+                } else if keepsUnknownMessages {
+                    let message = UnknownMessage(fieldData: fieldData, definition: currentDef)
+                    decoded?(message)
                 }
 
             }

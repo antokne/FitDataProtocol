@@ -123,7 +123,9 @@ public extension FitFileEncoder {
             // Endocde the Definition
             let def = message.encodeDefinitionMessage(fileType: fileIdMessage.fileType, dataValidityStrategy: dataValidityStrategy)
             switch def {
-            case .success(let definition):
+            case .success(let messageDefinition):
+                // The definition must state the byte order of the raw field bytes in the message.
+                let definition = messageDefinition.with(architecture: message.architecture)
                 if lastDefinition != definition {
                     lastDefinition = definition
                     msgData.append(encodeDefHeader(index: 0, definition: lastDefinition))
@@ -139,7 +141,7 @@ public extension FitFileEncoder {
                 msgData.append(data)
 				
 				// Encode the developer data fields if there are any for this message.
-				msgData.append(message.encodeDeveloperData(fieldDescriptions: fieldDescriptions))
+				msgData.append(message.encodeDeveloperData())
 				
             case .failure(let error):
                 return.failure(error)
@@ -168,7 +170,8 @@ public extension FitFileEncoder {
 		
 		switch message.encodeDefinitionMessage(fileType: fileType, dataValidityStrategy: dataValidityStrategy) {
 		case .success(let definition):
-			definitionMessage = definition
+			// The definition must state the byte order of the raw field bytes in the message.
+			definitionMessage = definition.with(architecture: message.architecture)
 		case .failure(let error):
 			return.failure(error)
 		}
@@ -183,6 +186,7 @@ public extension FitFileEncoder {
 		switch message.encode(localMessageType: 0, definition: definitionMessage) {
 		case .success(let data):
 			msgData.append(data)
+			msgData.append(message.encodeDeveloperData())
 		case .failure(let error):
 			return.failure(error)
 		}

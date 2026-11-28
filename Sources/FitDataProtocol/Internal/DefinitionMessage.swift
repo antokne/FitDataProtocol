@@ -74,6 +74,19 @@ extension DefinitionMessage: Equatable {
 
 internal extension DefinitionMessage {
 
+    /// Returns a copy of this definition with a different architecture.
+    ///
+    /// The encoder uses this to write each definition with the byte order of the message data.
+    /// A message keeps the raw field bytes of the file that it came from, so the definition must state the same byte order.
+    ///
+    /// - Parameter architecture: The byte order of the message data.
+    /// - Returns: A copy of this definition.
+    func with(architecture: Endian) -> DefinitionMessage {
+        var definition = self
+        definition.architecture = architecture
+        return definition
+    }
+
     /// Encodes the DefinitionMessage into Data
     ///
     /// - Returns: Data representation
@@ -82,7 +95,12 @@ internal extension DefinitionMessage {
 
         msgData.append(UInt8(0))
         msgData.append(architecture.rawValue)
-        msgData.append(Data(from: globalMessageNumber.littleEndian))
+        switch architecture {
+        case .little:
+            msgData.append(Data(from: globalMessageNumber.littleEndian))
+        case .big:
+            msgData.append(Data(from: globalMessageNumber.bigEndian))
+        }
         msgData.append(fields)
 
         for fieldDef in fieldDefinitions {

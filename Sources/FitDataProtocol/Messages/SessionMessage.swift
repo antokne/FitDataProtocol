@@ -857,6 +857,7 @@ open class SessionMessage: FitMessage {
         self.$averagePower.owner = self
         self.$maximumPower.owner = self
         self.$totalAscent.owner = self
+        self.$totalDescent.owner = self
         self.$totalTrainingEffect.owner = self
         self.$firstLapIndex.owner = self
         self.$numberOfLaps.owner = self
@@ -1134,7 +1135,46 @@ open class SessionMessage: FitMessage {
         self.averageGrit = averageGrit
         self.averageFlow = averageFlow
     }
-    
+
+    /// Sets the Training Stress Score (field 35).
+    ///
+    /// The function writes the value in the architecture of this message. A nil value removes the field.
+    ///
+    /// - Parameter trainingStressScore: The TSS value.
+    public func setTrainingStressScore(_ trainingStressScore: Double?) {
+        self.trainingStressScore = trainingStressScore.map { Measurement(value: $0, unit: self.$trainingStressScore.unitType) }
+        convertLittleEndianField(toArchitecture: self.$trainingStressScore.fieldNumber)
+    }
+
+    /// Sets the Intensity Factor (field 36).
+    ///
+    /// The function writes the value in the architecture of this message. A nil value removes the field.
+    ///
+    /// - Parameter intensityFactor: The IF value, for example 0.761.
+    public func setIntensityFactor(_ intensityFactor: Double?) {
+        self.intensityFactor = intensityFactor.map { Measurement(value: $0, unit: self.$intensityFactor.unitType) }
+        convertLittleEndianField(toArchitecture: self.$intensityFactor.fieldNumber)
+    }
+
+    /// Moves the speed values from the enhanced speed fields to the standard speed fields.
+    ///
+    /// The `averageSpeed` and `maximumSpeed` setters write the enhanced fields (uint32).
+    /// Some devices (for example Wahoo ELEMNT) write only the standard fields (uint16). Use this function to match such a file.
+    /// A value above 65.535 m/s does not fit in a standard field, so it stays in the enhanced field.
+    public func moveSpeedToStandardFields() {
+        let maximumStandardSpeed = 65.535
+        if let speed = enhancedAvgSpeed, speed.converted(to: .metersPerSecond).value <= maximumStandardSpeed {
+            _averageSpeed = speed
+            enhancedAvgSpeed = nil
+            convertLittleEndianField(toArchitecture: $_averageSpeed.fieldNumber)
+        }
+        if let speed = enhancedMaximumSpeed, speed.converted(to: .metersPerSecond).value <= maximumStandardSpeed {
+            _maximumSpeed = speed
+            enhancedMaximumSpeed = nil
+            convertLittleEndianField(toArchitecture: $_maximumSpeed.fieldNumber)
+        }
+    }
+
     /// Decode Message Data into FitMessage
     ///
     /// - Parameters:
