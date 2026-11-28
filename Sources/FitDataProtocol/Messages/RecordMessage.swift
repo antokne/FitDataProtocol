@@ -571,7 +571,35 @@ open class RecordMessage: FitMessage {
         self.flow = flow
 
     }
-    
+
+    /// Makes a Record message (20) from another record, for example a Wahoo `PausedMessage` (65280).
+    ///
+    /// The new message gets a copy of all fields, the raw field bytes, the architecture and the developer data of `record`.
+    /// Only the global message number changes.
+    ///
+    /// - Parameter record: The record to copy.
+    public convenience init(converting record: RecordMessage) {
+        self.init()
+
+        self.fieldDict = record.fieldDict
+        self.fieldDataDict = record.fieldDataDict
+        self.architecture = record.architecture
+        self.developerData = record.developerData
+        self.devFieldDefinitions = record.devFieldDefinitions
+        self.developerValues = record.developerValues
+    }
+
+    /// Sets the distance (field 5).
+    ///
+    /// The function writes the value in the architecture of this message, so it is correct for big-endian messages too.
+    /// A nil value removes the field.
+    ///
+    /// - Parameter distance: The cumulative distance.
+    public func setDistance(_ distance: Measurement<UnitLength>?) {
+        self.distance = distance
+        convertLittleEndianField(toArchitecture: self.$distance.fieldNumber)
+    }
+
     /// Decode Message Data into FitMessage
     ///
     /// - Parameters:

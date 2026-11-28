@@ -125,27 +125,163 @@ internal extension FitMessage {
         return devDataTypes
     }
 	
-	// Endcode developer data into data
-	func encodeDeveloperData(fieldDescriptions: [FieldDescriptionMessage] ) -> Data {
-		
+	/// Encodes the developer data of this message.
+	///
+	/// The definition message states one entry for each item in `devFieldDefinitions`.
+	/// This function writes exactly `size` bytes for each entry, in the same order, so the data always agrees with the definition.
+	/// It finds the data by field number and developer data index.
+	/// If there is no data for an entry, or the data has a different size, it writes invalid bytes (0xFF) to fill the space.
+	///
+	/// - Returns: The encoded developer data.
+	func encodeDeveloperData() -> Data {
+
 		var devData = Data()
-				
+
 		for devFieldDefinition in devFieldDefinitions {
-						
-			guard let fieldDescription = fieldDescriptions.first(where: { devFieldDefinition.fieldNumber == $0.definitionNumber }) else {
-				print("No field description for this dev data skipping")
-				continue
-			}
-			
-			guard let devDataType = self.developerData?.first(where: { $0.fieldNumber == fieldDescription.definitionNumber }) else {
-				print("No developerData for this dev data skipping")
+
+			let size = Int(devFieldDefinition.size)
+
+			guard let devDataType = self.developerData?.first(where: {
+				$0.fieldNumber == devFieldDefinition.fieldNumber && $0.dataIndex == devFieldDefinition.dataIndex
+			}), devDataType.data.count == size else {
+				devData.append(Data(repeating: 0xFF, count: size))
 				continue
 			}
 
 			devData.append(devDataType.data)
 		}
-		
+
 		return devData
+	}
+}
+
+// MARK: - Byte order of field data
+internal extension FitMessage {
+
+	/// Changes the byte order of one field from little-endian to the architecture of this message.
+	///
+	/// The field wrappers always encode new values as little-endian.
+	/// A decoded message keeps the byte order of its source file, which can be big-endian.
+	/// Call this function after you set a field on such a message.
+	///
+	/// - Parameter fieldNumber: The field to change.
+	func convertLittleEndianField(toArchitecture fieldNumber: UInt8) {
+		guard architecture == .big,
+			  let definition = fieldDict[fieldNumber],
+			  let data = fieldDataDict[fieldNumber] else {
+			return
+		}
+		fieldDataDict[fieldNumber] = data.swappingByteOrder(for: definition)
+	}
+}
+
+internal extension Data {
+
+	/// Reverses the bytes of each value in the field data.
+	///
+	/// A field can hold an array of values. The function reverses each value on its own.
+	/// It does not change data of types that have no byte order (for example strings and single bytes).
+	///
+	/// - Parameter definition: The field definition that gives the base type.
+	/// - Returns: The data with the opposite byte order.
+	func swappingByteOrder(for definition: FieldDefinition) -> Data {
+		let valueSize = definition.baseType.size
+		guard definition.baseType.hasEndian, valueSize > 1, count % valueSize == 0 else {
+			return self
+		}
+		var result = Data(capacity: count)
+		var start = startIndex
+		while start < endIndex {
+			let end = index(start, offsetBy: valueSize)
+			result.append(contentsOf: self[start..<end].reversed())
+			start = end
+		}
+		return result
+	}
+}
+
+// MARK: - Copy fields from another message
+
+/// The result of `FitMessage.copyFields(from:excluding:)`.
+///
+/// It lists the fields that the function copied, so the caller can show which values are not calculated again.
+public struct FitMessageCopiedFields: Equatable {
+
+	/// The field numbers that were copied.
+	public let fieldNumbers: [UInt8]
+
+	/// The developer fields that were copied, as (developer data index, field number).
+	public let developerFields: [FitMessageDeveloperFieldKey]
+
+	/// True when nothing was copied.
+	public var isEmpty: Bool {
+		fieldNumbers.isEmpty && developerFields.isEmpty
+	}
+}
+
+/// Identifies one developer field of a message.
+public struct FitMessageDeveloperFieldKey: Hashable {
+
+	/// The developer data index.
+	public let dataIndex: UInt8
+
+	/// The field definition number in the developer field description.
+	public let fieldNumber: UInt8
+}
+
+public extension FitMessage {
+
+	/// Copies fields from another message of the same type into this message.
+	///
+	/// The function copies each field of `source` that is not in `excluding`. A copied field replaces the field in this message.
+	/// It also copies each developer field of `source` that this message does not have.
+	///
+	/// The copied values are raw values from `source`. The function does not calculate them again, so they can be out of date.
+	/// If the two messages have a different architecture, the function changes the byte order of the copied fields.
+	///
+	/// - Parameters:
+	///   - source: The message to copy from. It must have the same type as this message.
+	///   - excluding: The field numbers that the function must not copy.
+	/// - Returns: The fields that the function copied.
+	@discardableResult
+	func copyFields(from source: FitMessage, excluding: Set<UInt8> = []) -> FitMessageCopiedFields {
+
+		guard type(of: source) == type(of: self) else {
+			return FitMessageCopiedFields(fieldNumbers: [], developerFields: [])
+		}
+
+		var copiedFieldNumbers: [UInt8] = []
+
+		for (fieldNumber, definition) in source.fieldDict.sorted(by: { $0.key < $1.key }) where excluding.contains(fieldNumber) == false {
+			guard let data = source.fieldDataDict[fieldNumber] else {
+				continue
+			}
+			fieldDict[fieldNumber] = definition
+			fieldDataDict[fieldNumber] = source.architecture == architecture ? data : data.swappingByteOrder(for: definition)
+			copiedFieldNumbers.append(fieldNumber)
+		}
+
+		var copiedDeveloperFields: [FitMessageDeveloperFieldKey] = []
+
+		for definition in source.devFieldDefinitions {
+			let key = FitMessageDeveloperFieldKey(dataIndex: definition.dataIndex, fieldNumber: definition.fieldNumber)
+
+			let alreadyPresent = devFieldDefinitions.contains { $0.dataIndex == key.dataIndex && $0.fieldNumber == key.fieldNumber }
+			guard alreadyPresent == false,
+				  let sourceData = source.developerData?.first(where: { $0.dataIndex == key.dataIndex && $0.fieldNumber == key.fieldNumber }) else {
+				continue
+			}
+
+			if developerData == nil {
+				developerData = []
+			}
+			// Developer data keeps the architecture of its source, so the bytes do not change.
+			developerData?.append(sourceData)
+			devFieldDefinitions.append(definition)
+			copiedDeveloperFields.append(key)
+		}
+
+		return FitMessageCopiedFields(fieldNumbers: copiedFieldNumbers, developerFields: copiedDeveloperFields)
 	}
 }
 
